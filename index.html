@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colorado ZIP Boundary Explorer</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@geoman-io/leaflet-geoman-free@2.20.9/dist/leaflet-geoman.min.css">
+<style>
+  :root {
+    --navy: #1d3557;
+    --accent: #e63946;
+    --muted: #5b6b7c;
+    --line: #d8dee6;
+    --bg: #f4f6f9;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    background: var(--bg); color: #1c2b3a;
+  }
+  header {
+    background: var(--navy); color: #fff;
+    padding: 10px 16px; flex: 0 0 auto;
+    display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline;
+  }
+  header h1 { margin: 0; font-size: clamp(1.05rem, 2.4vw, 1.4rem); font-weight: 650; }
+  header p { margin: 0; font-size: 0.82rem; opacity: 0.85; }
+  main { flex: 1 1 auto; display: flex; min-height: 0; }
+  #panel {
+    width: 390px; max-width: 42vw; flex: 0 0 auto;
+    overflow-y: auto; padding: 12px 14px 24px;
+    background: #fff; border-right: 1px solid var(--line);
+  }
+  #map { flex: 1 1 auto; min-width: 0; }
+  section { margin: 0 0 18px; padding: 0 0 16px; border-bottom: 1px solid var(--line); }
+  section:last-child { border-bottom: none; }
+  h2 {
+    font-size: 0.95rem; margin: 0 0 8px; color: var(--navy);
+    display: flex; align-items: center; gap: 8px;
+  }
+  h2 .step {
+    background: var(--navy); color: #fff; border-radius: 50%;
+    width: 20px; height: 20px; font-size: 0.75rem; flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .hint { font-size: 0.8rem; color: var(--muted); margin: 4px 0 8px; line-height: 1.45; }
+  button {
+    font: inherit; font-size: 0.83rem; cursor: pointer;
+    border: 1px solid var(--navy); background: #fff; color: var(--navy);
+    border-radius: 6px; padding: 6px 10px; margin: 0 6px 6px 0;
+  }
+  button:hover:not(:disabled) { background: #eef2f7; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: var(--navy); color: #fff; }
+  button.primary:hover:not(:disabled) { background: #2a4a73; }
+  button.danger { border-color: var(--accent); color: var(--accent); }
+  .btnrow { display: flex; flex-wrap: wrap; }
+  .statusline { font-size: 0.82rem; color: var(--muted); margin: 2px 0 8px; }
+  .statusline b { color: var(--navy); }
+  .bar { height: 6px; background: #e6eaf0; border-radius: 3px; overflow: hidden; margin: 6px 0; }
+  .bar > div { height: 100%; width: 0%; background: var(--navy); transition: width .15s; }
+  #zipChips { line-height: 2; word-break: break-all; }
+  .chip {
+    display: inline-block; font: 0.8rem/1.7 ui-monospace, Menlo, Consolas, monospace;
+    background: #fdf0f0; color: var(--accent); border: 1px solid #f3c2c6;
+    border-radius: 5px; padding: 0 7px; margin: 0 4px 4px 0; cursor: pointer;
+  }
+  .chip:hover { background: var(--accent); color: #fff; }
+  textarea {
+    width: 100%; font: 0.8rem/1.5 ui-monospace, Menlo, Consolas, monospace;
+    border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; resize: vertical;
+  }
+  label { font-size: 0.8rem; color: var(--muted); display: block; margin: 8px 0 3px; }
+  .table-scroll { overflow-x: auto; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.82rem; }
+  th, td { border: 1px solid var(--line); padding: 5px 8px; text-align: left; white-space: nowrap; }
+  th { background: #eef2f7; color: var(--navy); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  details.names { margin: 4px 0 0; font-size: 0.8rem; }
+  details.names summary { cursor: pointer; color: var(--navy); }
+  details.names ul { margin: 6px 0 0; padding-left: 18px; max-height: 260px; overflow-y: auto; }
+  #log {
+    background: #14202e; color: #cfe0f1; font: 0.72rem/1.6 ui-monospace, Menlo, Consolas, monospace;
+    border-radius: 6px; padding: 8px 10px; max-height: 150px; overflow-y: auto; margin-top: 6px;
+  }
+  .summary { background: #f0f4fa; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 0.83rem; line-height: 1.7; }
+  .error { color: var(--accent); font-size: 0.83rem; }
+  .attrib { font-size: 0.72rem; color: var(--muted); line-height: 1.6; }
+  .attrib a { color: var(--muted); }
+  .linkbtn { background: none; border: none; color: var(--navy); text-decoration: underline; padding: 0; margin: 0; font-size: 0.78rem; }
+  @media (max-width: 860px) {
+    main { flex-direction: column; }
+    #map { order: -1; height: 48vh; flex: 0 0 auto; }
+    #panel { width: 100%; max-width: none; flex: 1 1 auto; border-right: none; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Colorado ZIP Boundary Explorer</h1>
+  <p>draw a rough boundary &rarr; get the ZIPs it crosses &rarr; search Colorado businesses in those ZIPs</p>
+</header>
+<main>
+  <aside id="panel">
+
+    <section id="secData">
+      <h2><span class="step">0</span> ZIP boundary data</h2>
+      <div class="statusline" id="dataStatus">Loading ZIP polygons&hellip;</div>
+      <div class="bar" id="loadBar"><div></div></div>
+      <button id="reloadBtn" type="button">Reload data</button>
+    </section>
+
+    <section>
+      <h2><span class="step">1</span> Draw a crude boundary</h2>
+      <p class="hint">Click to add vertices, double-click (or click the first point) to close the shape. A rectangle or circle works fine for a rough area. Draw again to replace the current boundary.</p>
+      <div class="btnrow">
+        <button id="drawPoly" type="button">&#9635; Polygon</button>
+        <button id="drawRect" type="button">&#9634; Rectangle</button>
+        <button id="drawCircle" type="button">&#9673; Circle</button>
+        <button id="clearBtn" type="button" class="danger">Clear</button>
+      </div>
+      <div class="statusline" id="boundaryInfo">No boundary drawn yet.</div>
+    </section>
+
+    <section>
+      <h2><span class="step">2</span> ZIP codes crossed</h2>
+      <div class="statusline" id="zipCount">Draw a boundary to find ZIPs.</div>
+      <div id="zipChips"></div>
+      <div class="btnrow">
+        <button id="copyZips" type="button" disabled>Copy list</button>
+        <button id="dlZips" type="button" disabled>Download CSV</button>
+      </div>
+      <p class="hint">A ZIP counts if its boundary polygon intersects your drawn area at all (partially crossed ZIPs are included). Click a ZIP to zoom to it.</p>
+    </section>
+
+    <section>
+      <h2><span class="step">3</span> Businesses in these ZIPs</h2>
+      <p class="hint">Same search as the Python script: Colorado Secretary of State entities in good standing, name-matched by keywords, with exclusions.</p>
+      <label for="kwBox">Keywords (one per line)</label>
+      <textarea id="kwBox" rows="8" spellcheck="false"></textarea>
+      <label for="antiBox">Excluded keywords (one per line)</label>
+      <textarea id="antiBox" rows="6" spellcheck="false"></textarea>
+      <div class="btnrow" style="margin-top:8px;">
+        <button id="searchBtn" type="button" class="primary" disabled>Search businesses</button>
+        <button id="restoreBtn" type="button" class="linkbtn">restore defaults</button>
+      </div>
+      <div id="searchSummary"></div>
+      <div class="btnrow" style="margin-top:8px;">
+        <button id="dlBiz" type="button" disabled>Download results CSV</button>
+      </div>
+      <div class="table-scroll" id="resultsTable"></div>
+      <div id="log"></div>
+    </section>
+
+    <section class="attrib">
+      Map &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors &middot;
+      ZIP (ZCTA) boundaries: US Census 2010 via <a href="https://github.com/OpenDataDE/State-zip-code-GeoJSON" target="_blank" rel="noopener">OpenDataDE</a> &middot;
+      Business data: Colorado Secretary of State via <a href="https://data.colorado.gov" target="_blank" rel="noopener">data.colorado.gov</a>
+    </section>
+  </aside>
+
+  <div id="map"></div>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@geoman-io/leaflet-geoman-free@2.20.9/dist/leaflet-geoman.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@6.5.0/turf.min.js"></script>
+<script>
+'use strict';
+
+/* If the CDN libraries are unreachable, fail loudly and clearly
+   instead of leaving a dead map. */
+if (!window.L || !window.turf) {
+  document.body.innerHTML =
+    '<div style="padding:2em;font-family:sans-serif;max-width:32em;margin:0 auto">' +
+    '<h2>Map libraries failed to load</h2>' +
+    '<p>Leaflet / turf could not be fetched from their CDN. Check your internet connection and reload the page.</p></div>';
+  throw new Error('Leaflet/turf failed to load from CDN');
+}
+
+/* ================= Configuration ================= */
+
+// ZIP boundary GeoJSON. A local data/colorado_zips.json (see prepare_zips.py)
+// is used when committed to the repo; otherwise the state file is fetched
+// from GitHub raw (CORS is enabled there).
+const LOCAL_DATA_URL = 'data/colorado_zips.json';
+const REMOTE_DATA_URL = 'https://raw.githubusercontent.com/OpenDataDE/State-zip-code-GeoJSON/master/co_colorado_zip_codes_geo.min.json';
+const ZIP_PROP = 'ZCTA5CE10';
+
+// Colorado Secretary of State entity data (Socrata), same endpoint as the
+// Python script's base_url.
+const SOS_URL = 'https://data.colorado.gov/resource/4ykn-tg5h.json';
+const PAGE_SIZE = 1000;   // Socrata page size, like the Python script
+const ZIP_BATCH = 80;     // ZIPs per request so query URLs stay short
+
+// Defaults copied from the Python program (keywords / anti_keywords).
+const DEFAULT_KEYWORDS = [
+  'health', 'medical', 'clinic', 'hospital', 'wellness', 'care center',
+  'physician', 'doctor', 'nurse', 'practitioner', 'psychiatry',
+  'psychologist', 'therapist', 'counseling', 'counsellor', 'psychotherapy',
+  'mental health', 'behavioral health', 'therapy', 'rehab',
+  'addiction', 'substance abuse', 'pediatrics', 'internal medicine',
+  'family medicine', 'outpatient', 'inpatient', 'emergency',
+  'm.d.', 'apn', 'n.p.', 'p.a.'
+];
+const DEFAULT_ANTI_KEYWORDS = [
+  'condominiums', 'condominium', 'institute', 'enviromental', 'environmental', 'lawn',
+  'pipe', 'education', 'insurance', 'property', 'veterinary', 'pet',
+  'animal', 'spa', 'aesthetics', 'day care', 'child care',
+  'auto', 'car', 'clinic veterinary', 'rehab animal', 'foundation', 'MANAGEMENT', 'retail'
+];
+// Matched whole-word in the name filter (abbreviations), like the Python script.
+const ABBREVIATIONS = new Set(['m.d.', 'apn', 'n.p.', 'p.a.']);
+
+/* ================= State ================= */
+
+let zipFeatures = [];      // raw GeoJSON features
+let zipLayer = null;       // Leaflet layer of all ZIP polygons
+let zipLayerById = {};     // zip -> leaflet layer
+let drawnLayer = null;     // current boundary (Leaflet layer)
+let drawnFeature = null;   // current boundary as a turf feature
+let boundaryAreaKm2 = 0;
+let hits = [];             // ZIPs crossed by the boundary, sorted
+let lastResults = null;    // { perZip, retrieved, unique, matched }
+
+const $ = id => document.getElementById(id);
+
+/* ================= Small utilities ================= */
+
+function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function fmt(n) { return n.toLocaleString('en-US'); }
+
+function log(msg, isError) {
+  const line = document.createElement('div');
+  const t = new Date().toLocaleTimeString('en-US', { hour12: false });
+  line.textContent = '[' + t + '] ' + msg;
+  if (isError) line.style.color = '#ff9aa3';
+  $('log').appendChild(line);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+function download(filename, text) {
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function csvField(v) {
+  v = String(v == null ? '' : v);
+  return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+
+// Same normalize() as the Python script: lowercase, punctuation -> space, collapse.
+function normalize(text) {
+  if (text == null) return '';
+  return String(text).toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/* ================= Map setup ================= */
+
+const map = L.map('map', { attributionControl: true }).setView([39.7392, -104.9903], 11); // Denver
+map.attributionControl.setPrefix(false);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+}).addTo(map);
+
+const BASE_STYLE = { color: '#3f6ea6', weight: 1, fillColor: '#3f6ea6', fillOpacity: 0.06 };
+const HIT_STYLE  = { color: '#d43f3f', weight: 2, fillColor: '#d43f3f', fillOpacity: 0.32 };
+
+function styleFor(zip) { return hits.includes(zip) ? HIT_STYLE : BASE_STYLE; }
+
+/* ================= ZIP data loading ================= */
+
+async function fetchGeoJSONWithProgress(url, onProgress) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error('HTTP ' + resp.status);
+  const total = Number(resp.headers.get('content-length')) || 0;
+  if (!resp.body) return await resp.json(); // older browsers: no progress
+  const reader = resp.body.getReader();
+  const chunks = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    onProgress(received, total);
+  }
+  const text = await (new Blob(chunks)).text();
+  return JSON.parse(text);
+}
+
+async function loadZipData() {
+  const statusEl = $('dataStatus');
+  const barEl = $('loadBar').firstElementChild;
+  statusEl.innerHTML = 'Loading ZIP polygons&hellip;';
+  barEl.style.width = '0%';
+
+  let geojson = null;
+  let source = '';
+  // 1) local copy committed next to index.html (optional)
+  try {
+    geojson = await fetchGeoJSONWithProgress(LOCAL_DATA_URL, () => {});
+    source = 'local file';
+  } catch (e) { /* fall through to remote */ }
+  // 2) state file from OpenDataDE on GitHub raw
+  if (!geojson || !Array.isArray(geojson.features)) {
+    statusEl.textContent = 'Local copy not found; downloading Colorado ZIP boundaries (~26 MB, one time)&hellip;';
+    try {
+      geojson = await fetchGeoJSONWithProgress(REMOTE_DATA_URL, (got, total) => {
+        const mb = (got / 1048576).toFixed(1);
+        statusEl.textContent = 'Downloading Colorado ZIP boundaries&hellip; ' + mb + ' MB' + (total ? ' / ' + (total / 1048576).toFixed(1) + ' MB' : '');
+        barEl.style.width = (total ? Math.min(100, got / total * 100) : 35) + '%';
+      });
+      source = 'OpenDataDE (remote)';
+    } catch (e) {
+      statusEl.innerHTML = '<span class="error">Could not load ZIP boundary data: ' + escHtml(String(e.message || e)) + '</span>';
+      log('ZIP data load failed: ' + (e.message || e), true);
+      return;
+    }
+  }
+  barEl.style.width = '100%';
+
+  zipFeatures = geojson.features.filter(f => f.geometry && f.properties && f.properties[ZIP_PROP]);
+  if (zipLayer) map.removeLayer(zipLayer);
+  zipLayerById = {};
+  zipLayer = L.geoJSON({ type: 'FeatureCollection', features: zipFeatures }, {
+    style: () => BASE_STYLE,
+    onEachFeature: (f, layer) => {
+      const zip = String(f.properties[ZIP_PROP]);
+      zipLayerById[zip] = layer;
+      layer.bindTooltip('ZIP ' + zip, { sticky: true });
+      layer.on('mouseover', () => layer.setStyle({ weight: 2, fillOpacity: 0.22 }));
+      layer.on('mouseout', () => layer.setStyle(styleFor(zip)));
+      layer.on('click', () => { if (hits.includes(zip)) map.flyToBounds(layer.getBounds().pad(0.15)); });
+    }
+  }).addTo(map);
+
+  // Keep the map from being visually drowned by fills at far zooms.
+  statusEl.textContent = fmt(zipFeatures.length) + ' Colorado ZIP polygons loaded (' + source + ').';
+  log('ZIP data loaded: ' + zipFeatures.length + ' polygons (' + source + ').');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/* ================= Drawing ================= */
+
+function startDraw(shape) {
+  clearBoundary(false);
+  map.pm.enableDraw(shape, { allowSelfIntersection: true });
+  log('Draw ' + shape.toLowerCase() + ': click to add points, double-click to finish.');
+}
+
+function clearBoundary(zoom = false) {
+  if (drawnLayer) { map.removeLayer(drawnLayer); drawnLayer = null; }
+  drawnFeature = null;
+  boundaryAreaKm2 = 0;
+  refreshHits();
+  if (zoom) map.setView([39.7392, -104.9903], 11);
+}
+
+map.on('pm:create', e => {
+  if (drawnLayer) map.removeLayer(drawnLayer); // one boundary at a time
+  drawnLayer = e.layer;
+  if (e.shape === 'Circle') {
+    const c = e.layer.getLatLng();
+    drawnFeature = turf.circle([c.lng, c.lat], e.layer.getRadius() / 1000, { steps: 64, units: 'kilometers' });
+  } else {
+    drawnFeature = e.layer.toGeoJSON();
+  }
+  drawnLayer.setStyle({ color: '#1d3557', weight: 3, dashArray: '6 4', fillOpacity: 0.05 });
+  drawnLayer.bindTooltip('Your boundary', { sticky: true });
+  boundaryAreaKm2 = turf.area(drawnFeature) / 1e6;
+  $('boundaryInfo').textContent = 'Boundary drawn \u2014 area \u2248 ' + boundaryAreaKm2.toFixed(2) + ' km\u00B2.';
+  map.fitBounds(drawnLayer.getBounds(), { padding: [24, 24] });
+  refreshHits();
+});
+
+/* ================= ZIP intersection ================= */
+
+function refreshHits() {
+  hits = [];
+  if (drawnFeature && zipFeatures.length) {
+    // Cheap bbox prefilter first, then the real polygon intersection test.
+    const bbPoly = turf.bboxPolygon(turf.bbox(drawnFeature));
+    for (const f of zipFeatures) {
+      if (!turf.booleanIntersects(f, bbPoly)) continue;
+      if (turf.booleanIntersects(f, drawnFeature)) hits.push(String(f.properties[ZIP_PROP]));
+    }
+    hits.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  }
+  if (zipLayer) zipLayer.eachLayer(layer => {
+    const zip = String(layer.feature.properties[ZIP_PROP]);
+    layer.setStyle(styleFor(zip));
+  });
+
+  const chips = $('zipChips');
+  chips.innerHTML = '';
+  for (const zip of hits) {
+    const chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = zip;
+    chip.title = 'Zoom to ZIP ' + zip;
+    chip.onclick = () => {
+      const layer = zipLayerById[zip];
+      if (layer) map.flyToBounds(layer.getBounds().pad(0.15));
+    };
+    chips.appendChild(chip);
+  }
+
+  $('zipCount').textContent = hits.length
+    ? fmt(hits.length) + ' ZIP' + (hits.length === 1 ? '' : 's') + ' crossed.'
+    : (drawnFeature ? 'No Colorado ZIPs intersect the drawn boundary (or ZIP data not loaded).' : 'Draw a boundary to find ZIPs.');
+  $('copyZips').disabled = !hits.length;
+  $('dlZips').disabled = !hits.length;
+  $('searchBtn').disabled = !hits.length;
+  if (hits.length) log('Boundary crosses ' + hits.length + ' ZIPs: ' + hits.join(', '));
+}
+
+/* ================= Business search (mirrors the Python script) ================= */
+
+function readKeywords() {
+  const kw = $('kwBox').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const anti = $('antiBox').value.split('\n').map(s => s.trim()).filter(Boolean);
+  return { kw, anti };
+}
+
+// API-side name prefilter: plain keywords become LIKE '%term%';
+// abbreviations keep their dots as wildcards ('m.d.' -> LIKE '%m%d%'),
+// exactly like fetch_and_parse_api() in the Python program.
+function buildApiTerms(keywords) {
+  const terms = [];
+  for (const k of keywords) {
+    const lower = k.toLowerCase();
+    if (ABBREVIATIONS.has(lower)) terms.push(lower.replace(/\./g, '%'));
+    else terms.push(lower);
+  }
+  return terms;
+}
+
+function buildWhere(terms, zips) {
+  const conds = terms.map(t => "lower(entityname) like '%" + t.replace(/'/g, "''") + "%'");
+  let where = "entitystatus = 'Good Standing' AND upper(principalstate) = 'CO' AND (" + conds.join(' OR ') + ')';
+  where += ' AND (' + zips.map(z => "principalzipcode = '" + z + "' OR principalzipcode like '" + z + "-%'").join(' OR ') + ')';
+  return where;
+}
+
+async function socrataQuery(where, offset) {
+  const params = new URLSearchParams({
+    '$select': 'entityid,entityname,principalzipcode',
+    '$where': where,
+    '$limit': String(PAGE_SIZE),
+    '$offset': String(offset),
+    '$order': 'entityid'
+  });
+  const resp = await fetch(SOS_URL + '?' + params.toString());
+  if (!resp.ok) throw new Error('HTTP ' + resp.status + ' from data.colorado.gov');
+  return await resp.json();
+}
+
+function makeMatcher(keywords, antiKeywords) {
+  // Positive terms: substring match, except abbreviations which need whole words.
+  const positive = keywords.map(k => [normalize(k), ABBREVIATIONS.has(k.toLowerCase())]).filter(([t]) => t);
+  // Negative patterns: whole word, plus plural forms (like the Python script).
+  const negatives = [];
+  for (const k of antiKeywords) {
+    const n = normalize(k);
+    if (!n) continue;
+    negatives.push(new RegExp('\\b' + escRe(n) + '\\b'));
+    if (!n.endsWith('s')) negatives.push(new RegExp('\\b' + escRe(n) + 's\\b'));
+  }
+  return function (entity) {
+    const e = normalize(entity);
+    if (!e) return false;
+    for (const p of negatives) if (p.test(e)) return false;
+    for (const [term, whole] of positive) {
+      if (whole) { if (new RegExp('\\b' + escRe(term) + '\\b').test(e)) return true; }
+      else if (e.includes(term)) return true;
+    }
+    return false;
+  };
+}
+
+async function runSearch() {
+  if (!hits.length) return;
+  const { kw, anti } = readKeywords();
+  if (!kw.length) { log('No keywords entered.', true); return; }
+  const match = makeMatcher(kw, anti);
+  const terms = buildApiTerms(kw);
+
+  $('searchBtn').disabled = true;
+  $('searchBtn').textContent = 'Searching\u2026';
+  $('searchSummary').innerHTML = '';
+  $('resultsTable').innerHTML = '';
+  $('dlBiz').disabled = true;
+  log('Searching ' + hits.length + ' ZIPs on data.colorado.gov\u2026');
+
+  const perZip = new Map();
+  for (const z of hits) perZip.set(z, { api: 0, matched: [] });
+  const seen = new Set();
+  let retrieved = 0;
+  let aborted = false;
+
+  const batches = [];
+  for (let i = 0; i < hits.length; i += ZIP_BATCH) batches.push(hits.slice(i, i + ZIP_BATCH));
+
+  try {
+    for (const batch of batches) {
+      const where = buildWhere(terms, batch);
+      let offset = 0;
+      for (;;) {
+        const rows = await socrataQuery(where, offset);
+        retrieved += rows.length;
+        $('searchSummary').innerHTML = '<div class="statusline">API candidate rows retrieved: <b>' + fmt(retrieved) + '</b>\u2026</div>';
+        if (!rows.length) break;
+        for (const row of rows) {
+          const id = String(row.entityid == null ? '' : row.entityid);
+          if (!id || seen.has(id)) continue;
+          seen.add(id);
+          const zip5 = String(row.principalzipcode == null ? '' : row.principalzipcode).slice(0, 5);
+          const bucket = perZip.get(zip5);
+          if (!bucket) continue;
+          bucket.api++;
+          if (match(row.entityname)) bucket.matched.push({ id: id, name: String(row.entityname) });
+        }
+        if (rows.length < PAGE_SIZE) break;
+        offset += rows.length;
+      }
+    }
+  } catch (err) {
+    aborted = true;
+    log('API fetch failed; showing partial results: ' + (err.message || err), true);
+  }
+
+  const matchedRows = [];
+  let matchedTotal = 0;
+  for (const z of hits) for (const m of perZip.get(z).matched) matchedRows.push([m.id, m.name, z]);
+  matchedTotal = matchedRows.length;
+
+  lastResults = { perZip, matchedRows, retrieved, unique: seen.size, matched: matchedTotal };
+  renderResults();
+  log(aborted
+    ? 'Search stopped with an error \u2014 partial counts above.'
+    : 'Done: ' + fmt(retrieved) + ' rows retrieved, ' + fmt(seen.size) + ' unique entities, ' + fmt(matchedTotal) + ' matched by name.');
+
+  $('searchBtn').disabled = false;
+  $('searchBtn').textContent = 'Search businesses';
+  $('dlBiz').disabled = matchedRows.length === 0;
+}
+
+function renderResults() {
+  const { perZip, retrieved, unique, matched } = lastResults;
+  let html = '<div class="summary">'
+    + 'Search area: <b>Colorado</b>, ZIPs crossed by the boundary (' + fmt(hits.length) + ')<br>'
+    + 'API candidate rows retrieved: <b>' + fmt(retrieved) + '</b><br>'
+    + 'Unique candidate entities: <b>' + fmt(unique) + '</b><br>'
+    + '<b>' + fmt(matched) + '</b> businesses match (estimated by name).<br>'
+    + (boundaryAreaKm2 > 0 ? 'Matching businesses per km\u00B2: <b>' + (matched / boundaryAreaKm2).toFixed(2) + '</b>' : '')
+    + '</div>';
+  html += '<table><thead><tr><th>ZIP</th><th class="num">API rows</th><th class="num">Matched</th>'
+    + (boundaryAreaKm2 > 0 ? '<th class="num">Per km\u00B2</th>' : '')
+    + '<th>Names</th></tr></thead><tbody>';
+  for (const z of hits) {
+    const b = perZip.get(z);
+    const density = boundaryAreaKm2 > 0 ? (b.matched.length / boundaryAreaKm2).toFixed(2) : '';
+    const names = b.matched.slice().sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+      .map(m => '<li>' + escHtml(m.name) + '</li>').join('');
+    html += '<tr><td>' + z + '</td><td class="num">' + fmt(b.api) + '</td><td class="num">' + fmt(b.matched.length) + '</td>'
+      + (boundaryAreaKm2 > 0 ? '<td class="num">' + density + '</td>' : '')
+      + '<td>' + (b.matched.length
+          ? '<details class="names"><summary>show ' + fmt(b.matched.length) + '</summary><ul>' + names + '</ul></details>'
+          : '&mdash;') + '</td></tr>';
+  }
+  html += '</tbody></table>';
+  $('searchSummary').innerHTML = html.split('<table>')[0];
+  $('resultsTable').innerHTML = '<table>' + html.split('<table>')[1];
+}
+
+/* ================= CSV exports & clipboard ================= */
+
+function copyZipList() {
+  const text = hits.join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => log('ZIP list copied (' + hits.length + ' ZIPs).'))
+      .catch(() => fallbackCopy(text));
+  } else fallbackCopy(text);
+}
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); log('ZIP list copied.'); } catch (e) { log('Copy failed.', true); }
+  ta.remove();
+}
+
+function downloadZipsCsv() {
+  download('zip_codes.csv', 'zip_code\n' + hits.join('\n') + '\n');
+  log('zip_codes.csv downloaded.');
+}
+
+function downloadBizCsv() {
+  if (!lastResults || !lastResults.matchedRows.length) return;
+  const lines = ['entityid,entityname,principalzipcode'];
+  for (const [id, name, zip] of lastResults.matchedRows) {
+    lines.push(csvField(id) + ',' + csvField(name) + ',' + csvField(zip));
+  }
+  download('matching_businesses.csv', lines.join('\n') + '\n');
+  log('matching_businesses.csv downloaded (' + lastResults.matchedRows.length + ' rows).');
+}
+
+/* ================= Keyword persistence ================= */
+
+function saveKeywords() {
+  try {
+    localStorage.setItem('zbm.keywords', $('kwBox').value);
+    localStorage.setItem('zbm.anti', $('antiBox').value);
+  } catch (e) { /* private mode etc. */ }
+}
+function loadKeywords() {
+  const defKw = DEFAULT_KEYWORDS.join('\n');
+  const defAnti = DEFAULT_ANTI_KEYWORDS.join('\n');
+  let kw = defKw, anti = defAnti;
+  try {
+    kw = localStorage.getItem('zbm.keywords') || defKw;
+    anti = localStorage.getItem('zbm.anti') || defAnti;
+  } catch (e) { /* ignore */ }
+  $('kwBox').value = kw;
+  $('antiBox').value = anti;
+}
+
+/* ================= Wire up ================= */
+
+$('drawPoly').onclick = () => startDraw('Polygon');
+$('drawRect').onclick = () => startDraw('Rectangle');
+$('drawCircle').onclick = () => startDraw('Circle');
+$('clearBtn').onclick = () => clearBoundary(true);
+$('reloadBtn').onclick = () => { hits = []; loadZipData().then(refreshHits); };
+$('copyZips').onclick = copyZipList;
+$('dlZips').onclick = downloadZipsCsv;
+$('searchBtn').onclick = runSearch;
+$('dlBiz').onclick = downloadBizCsv;
+$('restoreBtn').onclick = () => {
+  $('kwBox').value = DEFAULT_KEYWORDS.join('\n');
+  $('antiBox').value = DEFAULT_ANTI_KEYWORDS.join('\n');
+  saveKeywords();
+  log('Keyword lists restored to the Python defaults.');
+};
+$('kwBox').addEventListener('change', saveKeywords);
+$('antiBox').addEventListener('change', saveKeywords);
+
+loadKeywords();
+loadZipData();
+</script>
+</body>
+</html>
